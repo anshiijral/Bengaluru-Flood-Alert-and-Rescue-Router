@@ -101,17 +101,6 @@ The street map needs an internet connection. Everything else works offline.
 | Control | `city.c`, `main.c` | Connects the modules and starts the program |
 | Communication | `server.c`, `api.c` | Sends results to the browser |
 
-## Demo
-
-| Step | Action | Result |
-|---|---|---|
-| 1 | Check the route from Majestic to Bellandur | 46 minutes |
-| 2 | Raise the Koramangala sensor to 90% | 4 roads close, route takes 51 minutes |
-| 3 | Apply the Heavy rain scenario | 8 roads close, route takes 56 minutes |
-| 4 | Open Cut-off areas | Varthur cannot be reached |
-| 5 | Send the nearest team from the Rescue desk | Meena's team leaves Jayanagar, 36 minutes |
-| 6 | Press Undo | Previous water levels return |
-
 ## Segment Tree performance
 
 Steps needed to find the highest level in a nearly full range:
