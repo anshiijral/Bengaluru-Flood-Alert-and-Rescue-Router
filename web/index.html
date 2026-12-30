@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="signboard">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bengaluru Flood Alert and Rescue Router</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="lib/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Bengaluru Flood Alert <span>and Rescue Router</span></h1>
+  <nav aria-label="Pages">
+    <a href="#map" data-go="map">Map</a>
+    <a href="#water" data-go="water">Water levels</a>
+    <a href="#rescue" data-go="rescue">Rescue desk <b id="waitingCount"></b></a>
+    <a href="#inside" data-go="inside">Data structures</a>
+    <a href="#about" data-go="about">About</a>
+  </nav>
+  <label class="theme">Theme
+    <select id="theme">
+      <option value="signboard">Signboard</option>
+      <option value="metro">Metro</option>
+      <option value="lake">Lake</option>
+      <option value="auto">Auto</option>
+      <option value="night">Night</option>
+    </select>
+  </label>
+</header>
+<p id="offline" role="alert" hidden>The C program isn't running. Start it again in Terminal: sh run.sh</p>
+
+<div id="workspace">
+  <aside id="panel">
+    <div class="subnav" role="navigation" aria-label="Sections"></div>
+
+    <section data-page="map" data-sub="route" data-title="Route">
+      <div class="trip">
+        <label>From <select id="from"></select></label>
+        <label>To <select id="to"></select></label>
+      </div>
+      <p class="hint">You can also click any area on the map to set the destination.</p>
+      <div id="routeBox"></div>
+    </section>
+
+    <section data-page="map" data-sub="roads" data-title="Roads">
+      <label>Show
+        <select id="roadFilter">
+          <option value="all">All roads</option><option value="closed">Closed roads</option><option value="drain">Roads near the drain</option>
+        </select></label>
+      <table><thead><tr><th>Road</th><th class="num">Min</th><th>Status</th></tr></thead><tbody id="roadRows"></tbody></table>
+      <p class="hint" id="roadEmpty"></p>
+    </section>
+
+    <section data-page="map" data-sub="cutoff" data-title="Cut-off areas">
+      <div id="cutBox"></div>
+      <h3>Rescue stations</h3>
+      <ul id="stationList" class="plain"></ul>
+    </section>
+
+    <section data-page="water" data-sub="levels" data-title="Levels">
+      <svg id="profile" viewBox="0 0 360 120" role="img" aria-label="Water level along the drain"></svg>
+      <div id="sensors"></div>
+      <div class="row"><button id="undo">Undo last change</button></div>
+      <p class="hint">Roads close at 80% of drain capacity. Levels are simulated.</p>
+    </section>
+
+    <section data-page="water" data-sub="stretch" data-title="Check a stretch">
+      <p>Find the highest level between two points on the drain.</p>
+      <div class="trip">
+        <label>From <select id="left"></select></label>
+        <label>To <select id="right"></select></label>
+      </div>
+      <div class="row"><button class="main" id="highest">Find highest level</button></div>
+      <p class="result" id="highestText" role="status"></p>
+    </section>
+
+    <section data-page="water" data-sub="rain" data-title="Rain">
+      <p>Set all 8 sensors at once. Undo takes you back.</p>
+      <div class="rain">
+        <button data-rain="0"><strong>Dry day</strong><span>No roads affected</span></button>
+        <button data-rain="1"><strong>Light rain</strong><span>Water rises, roads stay open</span></button>
+        <button data-rain="2"><strong>Heavy rain</strong><span>Floods from Koramangala to Varthur</span></button>
+        <button data-rain="3"><strong>Cloudburst</strong><span>The whole drain overflows</span></button>
+      </div>
+      <p class="result" id="rainText" role="status"></p>
+    </section>
+
+    <section data-page="rescue" data-sub="waiting" data-title="Waiting">
+      <div id="nextBox"></div>
+      <p class="result" id="dispatchText" role="status"></p>
+      <h3>Also waiting</h3>
+      <ul class="plain people" id="queue"></ul>
+    </section>
+
+    <section data-page="rescue" data-sub="new" data-title="New">
+      <form id="add">
+        <label>Name <input type="text" id="name" maxlength="30" required autocomplete="off"></label>
+        <label>Area <select id="area"></select></label>
+        <label>People <input type="number" id="people" min="1" max="99" value="1" required></label>
+        <fieldset>
+          <legend>Severity</legend>
+          <label><input type="radio" name="severity" value="1"> 1</label>
+          <label><input type="radio" name="severity" value="2"> 2</label>
+          <label><input type="radio" name="severity" value="3" checked> 3</label>
+          <label><input type="radio" name="severity" value="4"> 4</label>
+          <label><input type="radio" name="severity" value="5"> 5</label>
+          <p class="hint">1 = can wait, 5 = life in danger</p>
+        </fieldset>
+        <button class="main" type="submit">Add request</button>
+      </form>
+      <p class="result" id="addText" role="status"></p>
+    </section>
+
+    <section data-page="rescue" data-sub="find" data-title="Find">
+      <form id="find">
+        <label>Request ID <input type="number" id="findId" min="1" required placeholder="102"></label>
+        <button class="main" type="submit">Find</button>
+      </form>
+      <div id="findBox" role="status"></div>
+    </section>
+
+    <section data-page="rescue" data-sub="done" data-title="Completed">
+      <p id="doneSummary"></p>
+      <ul class="plain people" id="doneList"></ul>
+    </section>
+  </aside>
+
+  <div id="mapWrap">
+    <div id="leaflet"></div>
+    <p id="alert" role="status"></p>
+    <p id="tileNote" hidden>No internet, so the street map can't load. Routes still work.</p>
+    <p id="legend"><span class="route">Safe route</span><span class="closed">Closed</span><span class="open">Open</span><span class="drain">Drain</span></p>
+  </div>
+</div>
+
+<div id="sheet" hidden>
+  <div class="subnav" role="navigation" aria-label="Sections"></div>
+  <main>
+    <section data-page="inside" data-sub="segtree" data-title="Segment tree">
+      <h2>Segment tree</h2>
+      <p>Finds the highest water level in any stretch of the drain. Every road near the drain uses it to decide if it should close.</p>
+      <div class="live"><svg id="treeView" viewBox="0 0 860 270" role="img" aria-label="Live segment tree"></svg></div>
+      <p class="hint">Yellow nodes were visited in the last update or search.</p>
+      <h3>How it works</h3>
+      <ol><li>Each leaf is one sensor.</li><li>Each parent keeps the larger value of its two children, so the root is the highest level in the whole drain.</li><li>When one sensor changes, only the nodes above it change.</li></ol>
+      <p class="cost"><b>Build</b> O(n) <b>Update</b> O(log n) <b>Search</b> O(log n) <b>File</b> segtree.c</p>
+    </section>
+
+    <section data-page="inside" data-sub="graph" data-title="Graph and Dijkstra">
+      <h2>Graph and Dijkstra</h2>
+      <p>Areas are vertices and roads are edges. Dijkstra finds the fastest route and skips closed roads.</p>
+      <h3>Order in which the last search finalised areas</h3>
+      <div class="chain" id="orderView"></div>
+      <h3>Adjacency list</h3>
+      <div class="live" id="adjView"></div>
+      <p class="hint">The number is travel time in minutes. Red means closed.</p>
+      <h3>How it works</h3>
+      <ol><li>The start gets distance 0 and every other area gets infinity.</li><li>The min heap gives the nearest area that isn't finalised yet.</li><li>If going through that area is faster for a neighbour, its distance is updated and it goes into the heap.</li><li>It stops when the destination comes out of the heap.</li></ol>
+      <p class="cost"><b>Time</b> O((V + E) log V) <b>Files</b> graph.c, minheap.c</p>
+    </section>
+
+    <section data-page="inside" data-sub="queue" data-title="BFS and queue">
+      <h2>BFS and circular queue</h2>
+      <p>BFS starts from all three rescue stations together and spreads along open roads. Any area it never reaches is cut off.</p>
+      <h3>Order in which areas left the queue</h3>
+      <div class="chain" id="bfsView"></div>
+      <h3>Never reached</h3>
+      <div class="chain" id="bfsCut"></div>
+      <h3>How it works</h3>
+      <ol><li>Put the three stations in the queue.</li><li>Remove the front area and add its unvisited neighbours at the rear.</li><li>Repeat until the queue is empty.</li></ol>
+      <p class="cost"><b>Time</b> O(V + E) <b>Enqueue, dequeue</b> O(1) <b>Files</b> graph.c, queue.c</p>
+    </section>
+
+    <section data-page="inside" data-sub="heap" data-title="Max heap">
+      <h2>Max heap</h2>
+      <p>Keeps the most urgent rescue request at the root. Higher severity wins, then more people, then whoever asked first.</p>
+      <div class="live"><svg id="heapView" viewBox="0 0 860 290" role="img" aria-label="Live max heap"></svg></div>
+      <h3>The same heap as an array</h3>
+      <div class="array" id="heapArray"></div>
+      <h3>How it works</h3>
+      <ol><li>A new request goes at the end and moves up while it's more urgent than its parent.</li><li>To send a team, the root is removed, the last request takes its place and moves down.</li><li>Parent of index i is (i - 1) / 2. Children are 2i + 1 and 2i + 2.</li></ol>
+      <p class="cost"><b>Insert</b> O(log n) <b>Remove top</b> O(log n) <b>See top</b> O(1) <b>File</b> maxheap.c</p>
+    </section>
+
+    <section data-page="inside" data-sub="hash" data-title="Hash table">
+      <h2>Hash table</h2>
+      <p>Finds a request from its ID without checking every request.</p>
+      <div class="live buckets" id="hashView"></div>
+      <h3>How it works</h3>
+      <ol><li>Bucket number = ID % 7. For example, 102 % 7 = 4.</li><li>If two IDs land in the same bucket, they're joined in a linked list. This is chaining.</li><li>We kept only 7 buckets so that collisions are easy to see.</li></ol>
+      <p class="cost"><b>Search</b> O(1) average, O(n) worst <b>Insert</b> O(1) <b>File</b> hashtable.c</p>
+    </section>
+
+    <section data-page="inside" data-sub="list" data-title="Linked list">
+      <h2>Linked list</h2>
+      <p>Stores completed rescues. A new one is added at the head, so the latest is always first.</p>
+      <div class="live chain" id="listView"></div>
+      <h3>How it works</h3>
+      <ol><li>Make a new node that points to the request.</li><li>Its next pointer points to the old head.</li><li>The head now points to the new node.</li></ol>
+      <p class="cost"><b>Insert at head</b> O(1) <b>Show all</b> O(n) <b>File</b> history.c</p>
+    </section>
+
+    <section data-page="inside" data-sub="stack" data-title="Stack">
+      <h2>Stack</h2>
+      <p>Saves the old water levels before each change. Undo pops the latest one.</p>
+      <div class="live" id="stackView"></div>
+      <div class="row"><button id="undo2">Undo last change</button></div>
+      <h3>How it works</h3>
+      <ol><li>Before the levels change, push all 8 old levels.</li><li>Undo pops the top node and puts those levels back.</li><li>The last change is the first one undone: LIFO.</li></ol>
+      <p class="cost"><b>Push, pop</b> O(1) <b>File</b> stack.c</p>
+    </section>
+
+    <section data-page="inside" data-sub="log" data-title="Program log">
+      <h2>Program log</h2>
+      <p>What the C program did, oldest first. Terminal prints the same lines.</p>
+      <pre id="log" tabindex="0"></pre>
+    </section>
+
+    <section data-page="about" data-sub="problem" data-title="The problem">
+      <h2>The problem</h2>
+      <p>After heavy rain, water in Bengaluru's stormwater drains can spill onto nearby roads. A rescue team then has three questions: which roads are closed, who needs help first, and how do we get there?</p>
+      <p>This project answers all three on one map. It models one drain from Majestic to Varthur, with 8 sensors, 14 areas and 23 roads.</p>
+    </section>
+
+    <section data-page="about" data-sub="flow" data-title="How it connects">
+      <h2>How it connects</h2>
+      <ol class="flow">
+        <li><b>A water level changes.</b> The old levels go on the stack and the segment tree updates.</li>
+        <li><b>Roads are checked.</b> Each road near the drain asks the segment tree for the highest level along it. 80% or more closes the road.</li>
+        <li><b>The map is searched again.</b> BFS finds cut-off areas. Dijkstra finds the fastest safe route.</li>
+        <li><b>A team is sent.</b> The max heap gives the most urgent request, and Dijkstra runs from each station to pick the nearest.</li>
+        <li><b>It's recorded.</b> The request moves to the linked list. The hash table can still find it by ID.</li>
+      </ol>
+      <p>All of this runs in C. This page sends each action to the C program and draws the reply.</p>
+    </section>
+
+    <section data-page="about" data-sub="speed" data-title="Speed test">
+      <h2>Speed test</h2>
+      <p>Counts the steps needed to find the highest level in a nearly full range, using a plain array and our segment tree.</p>
+      <div class="row"><button class="main" id="bench">Run speed test</button></div>
+      <table id="benchTable" hidden><thead><tr><th class="num">Sensors</th><th class="num">Array search</th><th class="num">Tree search</th><th class="num">Tree update</th></tr></thead><tbody id="benchRows"></tbody></table>
+      <p>For 8 sensors an array is just as good. The tree helps when there are many sensors.</p>
+    </section>
+
+    <section data-page="about" data-sub="limits" data-title="Limits">
+      <h2>Limits</h2>
+      <ul>
+        <li>Water levels are simulated. There are no real sensors.</li>
+        <li>Lines on the map join the areas. They don't follow the exact streets.</li>
+        <li>Travel times are our estimates and don't include live traffic.</li>
+        <li>The three rescue stations are part of our model, not real station addresses.</li>
+        <li>Data is kept in memory, so it's lost when the program stops.</li>
+      </ul>
+      <div class="row"><button id="reset">Reset everything</button></div>
+    </section>
+  </main>
+</div>
+<script src="lib/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
